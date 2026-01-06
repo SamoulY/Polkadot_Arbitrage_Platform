@@ -1,4 +1,4 @@
-# Polkadot_Arbitrage_Platform
+# Polkadot Arbitrage Platform
 # Polkadot 多资产再平衡工具（主网演示）
 
 一个 **纯前端、多资产再平衡工具**，面向 **Polkadot 主网**。  
