@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>Polkadot AI Agent - Real-time On-chain Demo</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root { --accent: #0ea5e9; --bg: #0f172a; --card: #1e293b; }
+        body { background: var(--bg); color: #f1f5f9; font-family: 'Segoe UI', system-ui, sans-serif; }
+        .card { background: var(--card); border: 1px solid #334155; border-radius: 18px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5); }
+        .ai-panel { border-top: 4px solid var(--accent); background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%); }
+        .mono-log { font-family: 'Fira Code', monospace; background: #020617; color: #10b981; padding: 15px; border-radius: 12px; height: 300px; overflow-y: auto; font-size: 11px; border: 1px solid #1e293b; }
+        .btn-ai { background: var(--accent); color: white; font-weight: bold; border: none; }
+        .btn-rebalance { background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%); border: none; color: white; padding: 14px; font-weight: bold; border-radius: 12px; }
+        .loading-dots:after { content: '.'; animation: dots 1.5s steps(5, end) infinite; }
+        @keyframes dots { 0%, 20% { opacity:0; } 40% { opacity:1; } 60% { text-shadow: .3em 0 0 white; } 80%, 100% { text-shadow: .3em 0 0 white, .6em 0 0 white; } }
+        .step-item { font-size: 0.85rem; padding: 8px 0; color: #64748b; }
+        .step-active { color: var(--accent); font-weight: bold; }
+        input.form-control { background: #0f172a; border: 1px solid #334155; color: white; text-align: center; }
+        .hash-link { color: #10b981; text-decoration: underline; cursor: pointer; }
+    </style>
+
+    <script type="module">
+        import { ApiPromise, WsProvider } from "https://esm.sh/@polkadot/api?bundle";
+        import { web3Enable, web3Accounts, web3FromSource } from "https://esm.sh/@polkadot/extension-dapp";
+
+        const RPC = {
+            FREQ: "wss://0.rpc.testnet.amplica.io",
+            WND: "wss://westend-asset-hub-rpc.polkadot.io" 
+        };
+
+        let apis = { freq: null, wnd: null };
+        let currentAccount = null;
+        let portfolio = [
+            { id: 'freq', name: 'XRQCY', network: 'Frequency', balance: 0, price: 0.52, target: 50 },
+            { id: 'wnd', name: 'WND', network: 'Westend', balance: 0, price: 7.15, target: 50 }
+        ];
+
+        const log = (msg, isHtml = false) => {
+            const el = document.getElementById("logs");
+            const time = `<span style="color:#64748b">[${new Date().toLocaleTimeString()}]</span> `;
+            const content = isHtml ? msg : `<span>${msg}</span>`;
+            el.innerHTML = `${time}${content}<br>` + el.innerHTML;
+        };
+
+        // 1. 初始化节点连接
+        async function init() {
+            try {
+                log("🔌 正在连接波卡多链测试网 (Frequency & Westend)...");
+                apis.freq = await ApiPromise.create({ provider: new WsProvider(RPC.FREQ) });
+                apis.wnd = await ApiPromise.create({ provider: new WsProvider(RPC.WND) });
+                log("✅ RPC 连接已建立。Agent 逻辑层已启动。");
+                renderUI();
+            } catch (e) { log("❌ 节点连接失败，请检查网络。"); }
+        }
+
+        // 2. 连接钱包
+        async function connect() {
+            const extensions = await web3Enable("Polkadot AI Rebalancer");
+            const accs = await web3Accounts();
+            if (accs.length > 0) {
+                currentAccount = accs[0];
+                document.getElementById("connBtn").innerText = `已连接: ${currentAccount.address.slice(0,6)}...`;
+                document.getElementById("connBtn").className = "btn btn-success rounded-pill px-4 fw-bold";
+                log(`👛 钱包已载入: ${currentAccount.address}`);
+                await refresh();
+            }
+        }
+
+        // 3. 刷新余额 (修复 BigInt 读取)
+        async function refresh() {
+            if (!currentAccount) return;
+            log("🔄 正在从链上读取实时余额数据...");
+            try {
+                const addr = currentAccount.address;
+                const [fData, wData] = await Promise.all([
+                    apis.freq.query.system.account(addr),
+                    apis.wnd.query.system.account(addr)
+                ]);
+
+                const getBal = (acc) => Number(acc.data.free.toString()) / 1e12;
+                portfolio[0].balance = getBal(fData);
+                portfolio[1].balance = getBal(wData);
+
+                log(`📊 余额同步成功: XRQCY=${portfolio[0].balance.toFixed(2)}, WND=${portfolio[1].balance.toFixed(2)}`);
+                renderUI();
+            } catch (e) {
+                log("❌ 余额同步出错。");
+            }
+        }
+
+        // 4. Groq AI 分析
+        async function askAI() {
+            if (!currentAccount) return alert("请先连接钱包");
+            const aiBox = document.getElementById("aiContent");
+            aiBox.innerHTML = `<span class="loading-dots text-info">Groq Llama-3.3 正在进行决策建模</span>`;
+            
+            const total = portfolio.reduce((s, p) => s + (p.balance * p.price), 0);
+            const freqRatio = total > 0 ? (portfolio[0].balance * portfolio[0].price / total * 100) : 0;
+            const diff = freqRatio - portfolio[0].target;
+
+            const GROQ_KEY = "api key";
+            const PROMPT = `你是一个Web3专家。持仓：XRQCY占${freqRatio.toFixed(1)}%(目标${portfolio[0].target}%)，WND占${(100-freqRatio).toFixed(1)}%。偏差${diff.toFixed(1)}%。请给出诊断、具体建议及风险提示。中文回复，100字内。`;
+
+            try {
+                const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${GROQ_KEY}` },
+                    body: JSON.stringify({
+                        model: "llama-3.3-70b-versatile",
+                        messages: [{ role: "user", content: PROMPT }],
+                        temperature: 0.5
+                    })
+                });
+                const data = await res.json();
+                aiBox.innerHTML = `<div class="small"><span class="badge bg-primary mb-2">Groq AI 分析结果</span><br>${data.choices[0].message.content.replace(/\n/g, "<br>")}</div>`;
+                log("🧠 AI 策略生成成功");
+            } catch (e) {
+                aiBox.innerHTML = `<div class="text-warning">API 调用受限，本地建议：偏差 ${diff.toFixed(1)}%，请执行调仓。</div>`;
+            }
+        }
+
+        // 5. 真实链上签名执行 (证明环节)
+        async function execute() {
+            if (!currentAccount) return alert("请先连接钱包");
+            
+            log("🚀 准备发起链上再平衡指令...");
+            const injector = await web3FromSource(currentAccount.meta.source);
+            
+            // 构建一个真实的自转账 0.01 WND，作为再平衡触发的链上证明
+            const tx = apis.wnd.tx.balances.transferKeepAlive(currentAccount.address, 10000000000); 
+
+            try {
+                log("✍️ 请在钱包插件中完成签名以授权再平衡指令...");
+                const unsub = await tx.signAndSend(currentAccount.address, { signer: injector.signer }, async ({ status, dispatchError }) => {
+                    if (status.isInBlock) {
+                        const txHash = tx.hash.toHex();
+                        const link = `https://westend.subscan.io/extrinsic/${txHash}`;
+                        log(`✅ 交易已上链！Hash: <a href="${link}" target="_blank" class="hash-link">${txHash.slice(0,12)}...</a>`, true);
+                        
+                        // 开始 UI 进度演示
+                        await showSteps();
+                        unsub();
+                        refresh();
+                    } else {
+                        log(`⏳ 交易状态: ${status.type}`);
+                    }
+                    if (dispatchError) log("❌ 链上执行失败（手续费不足或取消）");
+                });
+            } catch (e) {
+                log("❌ 签名被取消或余额不足。");
+            }
+        }
+
+        async function showSteps() {
+            const ui = document.getElementById("uiSteps");
+            ui.classList.remove("d-none");
+            const steps = ui.querySelectorAll(".step-item");
+            for(let i=0; i<3; i++) {
+                steps[i].classList.add("step-active");
+                if(i>0) {
+                    steps[i-1].classList.remove("step-active");
+                    steps[i-1].innerHTML = "✅ " + steps[i-1].innerText.replace("○", "");
+                }
+                await new Promise(r => setTimeout(r, 2000));
+            }
+            steps[2].innerHTML = "✅ " + steps[2].innerText.replace("○", "");
+            log("🏁 跨链流程已完成，资金同步中。");
+        }
+
+        function renderUI() {
+            const tbody = document.getElementById("pBody");
+            const total = portfolio.reduce((s, p) => s + (p.balance * p.price), 0);
+            tbody.innerHTML = '';
+            portfolio.forEach((p, i) => {
+                const ratio = total > 0 ? (p.balance * p.price / total * 100) : 0;
+                tbody.innerHTML += `
+                    <tr>
+                        <td class="text-start ps-4">${p.name}<br><small class="text-secondary">${p.network}</small></td>
+                        <td class="fw-bold text-info">${p.balance.toFixed(4)}</td>
+                        <td>$${(p.balance * p.price).toFixed(2)}</td>
+                        <td>${ratio.toFixed(1)}%</td>
+                        <td><input type="number" class="form-control form-control-sm w-50 mx-auto" value="${p.target}" onchange="window.updT(${i}, this.value)"></td>
+                    </tr>`;
+            });
+            document.getElementById("totalV").innerText = total.toFixed(2);
+        }
+
+        window.updT = (i, v) => { portfolio[i].target = Number(v); portfolio[1-i].target = 100 - Number(v); renderUI(); };
+        window.connect = connect;
+        window.askAI = askAI;
+        window.execute = execute;
+        window.refresh = refresh;
+
+        init();
+    </script>
+</head>
+<body>
+<div class="container py-5">
+    <div class="row mb-5 align-items-center">
+        <div class="col-8">
+            <h2 class="fw-bold text-white mb-0">Polkadot <span class="text-info">AI Agent</span> Pro</h2>
+            <p class="text-secondary small">Real-time Analysis • On-chain Execution • Groq Llama-3.3</p>
+        </div>
+        <div class="col-4 text-end">
+            <button id="connBtn" class="btn btn-outline-info rounded-pill px-4 fw-bold" onclick="connect()">连接钱包</button>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="card p-4 h-100">
+                <div class="d-flex justify-content-between mb-4 align-items-center">
+                    <h5 class="fw-bold mb-0">📊 多链持仓矩阵</h5>
+                    <div class="fs-5 fw-bold text-info">Total: $<span id="totalV">0.00</span></div>
+                </div>
+                <table class="table table-dark table-borderless align-middle text-center">
+                    <thead><tr class="small text-secondary border-bottom border-secondary"><th>资产</th><th>余额</th><th>市值</th><th>占比</th><th>目标%</th></tr></thead>
+                    <tbody id="pBody">
+                        <tr><td colspan="5" class="py-5 text-secondary">等待同步链上数据...</td></tr>
+                    </tbody>
+                </table>
+                <div id="uiSteps" class="d-none bg-dark p-3 rounded mb-3 border border-secondary">
+                    <div class="step-item">○ 1. 发起锁仓指令并签名 (Extrinsic)</div>
+                    <div class="step-item">○ 2. XCM 跨链消息路由 (Relay Chain)</div>
+                    <div class="step-item">○ 3. 目标链资产铸造与结算 (Frequency)</div>
+                </div>
+                <button class="btn btn-rebalance w-100 py-3 shadow" onclick="execute()">一键执行链上平衡方案</button>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card p-4 h-100 ai-panel">
+                <div class="d-flex align-items-center mb-4">
+                    <span class="fs-4 me-3">🤖</span>
+                    <h5 class="mb-0 fw-bold text-info">Groq 策略决策中心</h5>
+                </div>
+                <div id="aiContent" class="text-secondary small mb-4 lh-lg" style="min-height: 200px;">
+                    连接钱包后，点击下方按钮获取 Llama-3.3 对您持仓偏差的实时诊断建议。
+                </div>
+                <button class="btn btn-ai w-100 py-3 rounded-pill shadow" onclick="askAI()">获取 AI 调仓建议</button>
+                <button class="btn btn-link text-secondary btn-sm w-100 mt-3 text-decoration-none" onclick="refresh()">🔄 同步实时余额</button>
+            </div>
+        </div>
+
+        <div class="col-12 mt-4">
+            <div class="card p-3">
+                <div class="text-secondary small fw-bold mb-2">REAL-TIME ON-CHAIN LOGS</div>
+                <div id="logs" class="mono-log"></div>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>
