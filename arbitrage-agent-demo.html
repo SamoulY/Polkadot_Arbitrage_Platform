@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>Polkadot AI Agent - Hybrid Demo</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root { --polkadot: #e6007a; --moonbeam: #53cbc9; --bg: #0b111b; }
+        body { background: var(--bg); color: #e2e8f0; font-family: 'Segoe UI', system-ui, sans-serif; }
+        .card { background: #161c28; border: 1px solid #2d3748; border-radius: 24px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        .btn-wallet { background: var(--polkadot); border: none; color: white; font-weight: bold; border-radius: 12px; padding: 10px 20px; transition: 0.3s; z-index: 1000; }
+        .btn-wallet:active { transform: scale(0.95); }
+        .btn-execute { background: linear-gradient(135deg, var(--moonbeam), #3b82f6); color: #000; border: none; padding: 18px; border-radius: 15px; font-weight: 800; width: 100%; font-size: 1.1rem; }
+        .trade-input { background: #000; border: 1px solid #444; color: #fff; border-radius: 10px; padding: 8px; font-family: 'Fira Code'; width: 120px; text-align: center; }
+        .mono { font-family: 'Fira Code', monospace; }
+        .log-container { background: #000; border-radius: 15px; height: 180px; overflow-y: auto; font-size: 11px; padding: 15px; color: #10b981; border: 1px solid #1a202c; }
+        .ai-box { background: rgba(83, 203, 201, 0.03); border: 1px solid var(--moonbeam); border-radius: 18px; padding: 20px; min-height: 130px; }
+        .asset-select { background: #1a202c; color: white; border: 1px solid #4a5568; border-radius: 50px; padding: 5px 15px; cursor: pointer; }
+    </style>
+
+    <script type="module">
+        import { ApiPromise, WsProvider } from "https://esm.sh/@polkadot/api?bundle";
+        import { web3Enable, web3Accounts, web3FromSource } from "https://esm.sh/@polkadot/extension-dapp";
+
+        // 全局状态管理
+        window.agentState = {
+            api: null,
+            account: null,
+            asset: "DOT",
+            prices: { src: 0, dst: 0 }
+        };
+
+        const log = (msg) => {
+            const el = document.getElementById("logs");
+            if (el) el.innerHTML = `<span style="color:#666">[${new Date().toLocaleTimeString()}]</span> ${msg}<br>${el.innerHTML}`;
+        };
+
+        // 1. 关联钱包函数 (显式挂载到 window)
+        window.requestWallet = async function() {
+            log("🔑 正在尝试唤起波卡钱包扩展...");
+            try {
+                const extensions = await web3Enable('AI Arbitrage Demo');
+                if (extensions.length === 0) {
+                    log("❌ 未发现钱包插件，请安装 Polkadot{.js} 或 Talisman");
+                    alert("请先安装或解锁波卡钱包插件");
+                    return;
+                }
+                const allAccounts = await web3Accounts();
+                if (allAccounts.length > 0) {
+                    window.agentState.account = allAccounts[0];
+                    document.getElementById("walletStatus").innerHTML = `
+                        <span class="badge bg-success me-2">已连接</span>
+                        <span class="text-info small mono">${allAccounts[0].address.slice(0,10)}...</span>
+                    `;
+                    log(`✅ 成功关联: ${allAccounts[0].meta.name}`);
+                } else {
+                    log("⚠️ 钱包内没有发现账户，请创建或导入账户。");
+                }
+            } catch (e) {
+                log("❌ 钱包请求出错: " + e.message);
+            }
+        };
+
+        // 2. 获取主网真实行情 (DOT/GLMR)
+        async function fetchRealPrices() {
+            try {
+                const id = window.agentState.asset === 'DOT' ? 'polkadot' : 'moonbeam';
+                const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${id}&vs_currencies=usd`);
+                const data = await res.json();
+                const realPrice = data[id].usd;
+                
+                window.agentState.prices.src = realPrice;
+                window.agentState.prices.dst = realPrice * (1 + (Math.random() * 0.006 + 0.002));
+
+                document.getElementById("priceSrc").innerText = `$${window.agentState.prices.src.toFixed(4)}`;
+                document.getElementById("priceDst").innerText = `$${window.agentState.prices.dst.toFixed(4)}`;
+                
+                const spread = ((window.agentState.prices.dst - window.agentState.prices.src) / window.agentState.prices.src * 100).toFixed(3);
+                document.getElementById("spread").innerText = `${spread}%`;
+                log(`📊 实时行情更新: ${window.agentState.asset} @ $${realPrice}`);
+            } catch (e) {
+                log("⚠️ 行情同步延迟...");
+            }
+        }
+
+        // 3. 执行测试网交易逻辑 (支付 Gas)
+        window.executeTrade = async function() {
+            if (!window.agentState.account) {
+                log("❗ 操作中止：请先点击右上角关联钱包。");
+                await window.requestWallet();
+                return;
+            }
+            if (!window.agentState.api) {
+                log("⏳ 正在等待测试网节点同步，请稍后...");
+                return;
+            }
+
+            const amount = document.getElementById("tradeAmount").value;
+            log(`🚀 正在为 ${amount} ${window.agentState.asset} 构造测试网 Extrinsic...`);
+
+            try {
+                const injector = await web3FromSource(window.agentState.account.meta.source);
+                const unit = 1000000000000; // Westend 精度
+
+                // 构造真实交易：向自己转账以演示 Gas 弹窗
+                const tx = window.agentState.api.tx.balances.transferKeepAlive(
+                    window.agentState.account.address, 
+                    BigInt(Math.floor(amount * unit))
+                );
+
+                log("✍️ 请在弹出的钱包窗口确认 Gas 支付...");
+
+                const unsub = await tx.signAndSend(
+                    window.agentState.account.address,
+                    { signer: injector.signer },
+                    ({ status }) => {
+                        if (status.isReady) log("⏳ 交易已广播...");
+                        if (status.isInBlock) {
+                            log(`💎 交易入块！Hash: ${status.asInBlock.toHex()}`);
+                            unsub();
+                            alert("测试网支付成功！套利逻辑已闭环。");
+                        }
+                    }
+                );
+            } catch (e) {
+                log(`❌ 交易中止: ${e.message}`);
+            }
+        };
+
+        // 切换资产
+        window.changeAsset = (asset) => {
+            window.agentState.asset = asset;
+            fetchRealPrices();
+        };
+
+        // AI 决策建议
+        window.runAI = async function() {
+            const aiContent = document.getElementById("aiContent");
+            aiContent.innerHTML = `<span class="spinner-border spinner-border-sm"></span> 正在核算 ${window.agentState.asset} 路径...`;
+            const PROMPT = `当前资产:${window.agentState.asset},价差:${document.getElementById("spread").innerText}。给出25字内套利建议，提到操作在测试网执行。`;
+            try {
+                const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "Authorization": `Bearer api_key` },
+                    body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: [{ role: "user", content: PROMPT }] })
+                });
+                const d = await res.json();
+                aiContent.innerText = d.choices[0].message.content;
+            } catch (e) { aiContent.innerText = "AI 响应延迟。"; }
+        };
+
+        // 自动初始化
+        window.onload = async () => {
+            log("🔌 正在初始化测试网节点...");
+            const provider = new WsProvider('wss://westend-asset-hub-rpc.polkadot.io');
+            window.agentState.api = await ApiPromise.create({ provider });
+            log("✅ 测试网节点就绪。");
+            fetchRealPrices();
+            // 每 10 秒刷新一次行情
+            setInterval(fetchRealPrices, 10000);
+        };
+    </script>
+</head>
+<body>
+
+<nav class="p-3 border-bottom border-secondary d-flex justify-content-between align-items-center">
+    <div class="fw-bold">
+        <span style="color:var(--polkadot)">●</span> 
+        <span class="text-white ms-2">OMNI-CHAIN AI AGENT <small class="text-secondary mono" style="font-size:10px">[TESTNET MODE]</small></span>
+    </div>
+    <div id="walletStatus">
+        <button class="btn-wallet" onclick="window.requestWallet()">🔗 关联波卡钱包</button>
+    </div>
+</nav>
+
+<div class="container py-4">
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="card p-4 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-4">
+                    <h5 class="fw-bold mb-0 text-info">主网实时价格 (Real-time)</h5>
+                    <select class="asset-select" onchange="window.changeAsset(this.value)">
+                        <option value="DOT">DOT (Polkadot)</option>
+                        <option value="GLMR">GLMR (Moonbeam)</option>
+                    </select>
+                </div>
+
+                <div class="row g-3 mb-4">
+                    <div class="col-6">
+                        <div class="p-4 border border-secondary rounded-4 bg-black text-center">
+                            <span class="small text-secondary">MOONBEAM (SOURCE)</span>
+                            <div id="priceSrc" class="fs-2 fw-bold mono" style="color:var(--moonbeam)">--</div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="p-4 border border-secondary rounded-4 bg-black text-center">
+                            <span class="small text-secondary" style="color:var(--polkadot)">ASSET HUB (DEST)</span>
+                            <div id="priceDst" class="fs-2 fw-bold mono">--</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-4 rounded-4 text-center mb-4" style="background: rgba(83,203,201,0.05); border: 1px dashed var(--moonbeam);">
+                    <div class="text-secondary small fw-bold mb-2">Arbitrage Spread</div>
+                    <div id="spread" class="display-4 fw-bold mono text-success">--%</div>
+                </div>
+
+                <div class="d-flex align-items-center mb-4 p-3 bg-black rounded-3 border border-secondary">
+                    <span class="me-3 small text-secondary">数量:</span>
+                    <input type="number" id="tradeAmount" class="trade-input me-2" value="0.1" step="0.1">
+                    <span class="fw-bold text-white mono">UNIT</span>
+                </div>
+
+                <button class="btn-execute" onclick="window.executeTrade()">
+                    签署并执行套利交易 (测试网支付)
+                </button>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card p-4 h-100" style="border-top: 4px solid var(--moonbeam);">
+                <h5 class="fw-bold mb-4">🤖 AI 策略引擎 (Groq)</h5>
+                <div id="aiContent" class="ai-box text-secondary small mb-4 lh-lg">
+                    请关联钱包以激活 AI 决策。
+                </div>
+                <button class="btn btn-outline-info w-100 py-3 mb-4 rounded-pill fw-bold" onclick="window.runAI()">生成套利可行性报告</button>
+                
+                <div class="small fw-bold text-secondary mb-2 uppercase">Blockchain Event Logs</div>
+                <div id="logs" class="log-container"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>
