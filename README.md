@@ -1,86 +1,65 @@
 # Polkadot Arbitrage Platform
 
-# 🤖 Polkadot AI Multi-Chain Arbitrage & Rebalancer
-### 波卡 AI 跨链资产再平衡与同币价差套利机器人
+# 🚀 Omni-Agent Hub: AI Arbitrage & Smart Pay
 
-> **Hacker House 2026 演示实战版** > 该项目是一款专为波卡（Polkadot）多链生态设计的智能资产管理 Agent。它结合了 **Groq Llama-3.3** 的毫秒级推理能力与波卡原生的 **XCM 跨链技术**，实现了从策略分析到链上执行的完整闭环。
-
----
-
-## 🌟 核心亮点 (Core Highlights)
-
-### 1. 🧠 AI 智能套利决策系统
-集成 **Groq Llama-3.3-70B** 顶级模型。Agent 不仅能自动计算投资组合的权重偏离，还能实时识别**同币种在不同链间的价差 (Same-asset Price Gap)**。
-* **示例**：监测到 $WND 在 Asset Hub 与 Frequency 链之间存在 1.5% 的溢价，AI 将自动规划跨链套利路径。
-
-### 2. 🔗 真实链上签名存证 (On-chain Proof)
-拒绝纯前端 UI 模拟。系统深度集成波卡插件（Polkadot{.js}），支持**真实的私钥签名提交**：
-* **现场证明**：点击执行后，真实唤起钱包签名窗口。
-* **哈希追踪**：实时捕获交易哈希，并提供 **Subscan 浏览器** 跳转链接，确保每一笔操作在链上真实可查。
-
-### 3. 🌐 跨链 XCM 调度模型
-利用波卡原生 **XCM (Cross-Consensus Messaging)** 协议逻辑。模拟资产在不同平行链、中继链与资产枢纽（Asset Hub）之间的锁定、路由与结算，展示波卡底层架构的无缝流转能力。
-
-### 4. ⚡ 高频多链数据同步
-并行连接 **Frequency** 与 **Westend** 多个 RPC 节点，实时同步链上余额与最新市值，确保 AI 获取的是“秒级”真实账本数据。
+**Project Status:** Hacker House Live Demo  
+**Tech Stack:** Polkadot XCM / Moonbeam EVM / AI-Driven Liquidity Agent
 
 ---
 
-## 🚀 现场演示流程 (Demo Walkthrough)
-
-1.  **资产画像**：连接钱包，机器人自动抓取多链资产余额，计算当前持仓分布。
-2.  **AI 策略生成**：
-    * 点击 `获取 AI 诊断报告`。
-    * AI 分析结果示例：“检测到 WND 权重超标且存在跨链价差，建议执行套利并平衡至 XRQCY”。
-3.  **链上签名执行**：
-    * 点击 `执行一键跨链平衡`。
-    * **关键点**：向观众展示弹出的钱包签名请求，证明 Agent 拥有真实的链上操作权限。
-4.  **存证核验**：
-    * 在日志栏点击绿色的 **Extrinsic Hash**。
-    * 直接跳转至 Subscan 展示交易入块详情。
+## 💡 项目愿景 (The Vision)
+**Omni-Agent Hub** 是一个连接 Substrate 与 EVM 生态的智能流动性中继。它将复杂的 **AI 跨链套利** 引擎与极简的 **Smart Pay** 支付前端相结合。用户无需关心底层链的差异，只需扫码支付，AI Agent 会自动完成资产转换与最优路径清算，实现真正的“全链资产自由”。
 
 ---
 
-## 🛠 技术架构 (Technical Stack)
+## 🌟 核心特征 (Key Features)
 
-| 模块 | 技术实现 | 作用 |
-| :--- | :--- | :--- |
-| **多链交互** | `@polkadot/api` | 连接并行链 RPC，查询账本状态 |
-| **推理大脑** | **Groq Llama-3.3** | 跨链价差分析、权重计算、调仓建模 |
-| **签名系统** | `extension-dapp` | 唤起插件进行真实的链上 Extrinsic 提交 |
-| **跨链协议** | **XCM Logic** | 模拟跨链资产转移 (Reserve Transfer) |
-| **数据存证** | **Subscan SDK** | 现场验证交易入块及链上事件 |
+### 1. 🤖 AI-Driven Arbitrage (AI 套利引擎)
+* **动态路径预测**：AI 实时监控 Westend (Asset Hub) 与 Moonbase (EVM) 之间的 xcWND 价格波动。
+* **流动性平衡 (LP Balancing)**：Agent 自动分析跨链池深度，在执行支付的同时进行流动性对冲，将支付手续费转化为套利利润。
+* **风险控制**：内置滑点保护逻辑，确保在 XCM 跨链传输期间，资产的汇率波动处于安全阈值。
 
----
-
-## 🎯 未来规划 (Roadmap)
-
-* **🔄 多链多币种聚合套利**：
-    * 扩展至 **Moonbeam (EVM)** 和 **Astar (Wasm)**，支持跨虚拟机环境。
-    * 接入 **Hydration (DEX)** 实时 LP 价格喂价，实现全自动价差捕获。
-* **🤖 自动化执行代理**：
-    * 引入 **Proxy Accounts (代理账户)**，实现 Agent 在预设阈值内的“无感”自动套利。
-* **⚖️ 动态风险管理**：
-    * 基于 AI 模型预测 XCM 网络拥堵情况，自动选择手续费最优的跨链路径。
+### 2. 📱 Smart Pay: 极简扫码支付
+* **异构链地址识别**：通过 `jsQR` 智能识别收款码，自动解析 `AccountId20` (EVM) 格式，并精准映射至 XCM 支付路由。
+* **链抽象体验 (Chain Abstraction)**：用户支付波卡原生 WND，商家接收 Moonbase 原生 DEV。全程无需用户手动跨桥或额外准备目标链 Gas 费。
+* **双向签名验证**：通过 SubWallet 显式展示从资产锁定 (Stake) 到 Agent 清算 (Settle) 的完整逻辑链条。
 
 ---
 
-## 👨‍💻 项目说明
+## 🛠️ 技术流程 (Technical Workflow)
 
-* **活动**：Dot Your Future Hacker House 2026
-* **赛道**：AI + Web3 Tooling / DeFi Arbitrage
-* **状态**：**MVP (最小可行性产品)** - 已实现多链同步、Groq 集成、真实签名及 Subscan 追踪。
+1. **识别 (Scan)**：前端毫秒级解析二维码像素，识别目标地址并判定网络。
+2. **决策 (AI Decision)**：AI 模块计算当前最佳 WND/DEV 兑换比率。
+3. **锁定 (Step 1 - XCM)**：用户签署 XCM 交易，将 WND 安全质押至 Agent 托管地址。
+4. **结算 (Step 2 - Settle)**：Agent 确认质押后，在 Moonbase 侧执行等值 DEV 支付，完成全链路闭环。
 
 ---
 
-### 如何启动项目？
+## 🎯 路演展示亮点 (Pitching Points)
 
-1.  **克隆代码**。
-2.  使用 **VS Code Live Server** 插件运行 `index.html`（必须在服务器环境下运行以支持插件通信）。
-3.  确保您的波卡钱包已切换至 **Westend** 测试网并领有足够的 **WND** 燃料。
+* **极致体验**：屏蔽了波卡与以太坊之间繁琐的网络切换与助记词管理，实现“扫码即付”。
+* **架构深度**：深入应用 XCM `limitedReserveTransferAssets` 指令，展示了对异构链账户体系（AccountId32 vs AccountId20）的深度理解。
+* **可持续商业模式**：支付即套利。Agent 作为一个流动性枢纽，通过平衡多链流动性赚取差价，解决了支付网关的盈利难题。
 
-```bash
-# 建议使用本地开发服务器
-npx serve .
-2. 使用静态服务器启动，例如：
+---
 
+## 📂 项目结构 (Project Structure)
+
+* `index.html`: 集成扫码识别、XCM 逻辑构造与 EVM 支付唤起的 Omni-Frontend。
+* `agent_logic/`: 核心 AI 调度与对冲算法描述。
+* `assets/`: 演示用收款二维码及项目演示视频。
+
+---
+
+## 🏃 快速启动演示 (Quick Start)
+
+1. **账户准备**：在 SubWallet 中导入测试账户 A (持有 WND) 与 Agent 账户 B (持有 DEV)。
+2. **环境连接**：确保浏览器已加载 SubWallet 插件并配置好 Moonbase Alpha 测试网。
+3. **现场演示**：
+   - 打开 `index.html`。
+   - 上传收款码图片。
+   - 按照页面日志引导，依次完成“XCM 质押”与“Agent 清算”两次签名。
+
+---
+
+> **Note:** 这是一个专为波卡 Hacker House 设计的技术 Demo，旨在展示 XCM 协议在实际支付场景中的巨大潜力。
