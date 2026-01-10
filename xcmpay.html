@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>XCM Omni-Scan Agent (Full Loop)</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <style>
+        :root { --polkadot: #e6007a; --moonbeam: #53cbc9; --bg: #0b111b; }
+        body { background: var(--bg); color: #e2e8f0; font-family: 'Inter', sans-serif; }
+        .card { background: #161c28; border: 1px solid #2d3748; border-radius: 24px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
+        .address-box { font-family: 'Fira Code', monospace; font-size: 11px; background: #000; padding: 12px; border-radius: 12px; border: 1px solid #333; color: #fbd38d; word-break: break-all; }
+        .scan-area { border: 2px dashed #4a5568; border-radius: 15px; padding: 20px; cursor: pointer; background: rgba(255,255,255,0.02); }
+        .btn-xcm { background: linear-gradient(135deg, var(--polkadot) 0%, #6d28d9 100%); border: none; color: white; font-weight: 800; padding: 18px; border-radius: 15px; width: 100%; margin-top: 15px; }
+        .btn-xcm:disabled { opacity: 0.4; cursor: not-allowed; }
+        .log-box { background: #050505; border-radius: 12px; height: 180px; overflow-y: auto; font-size: 11px; padding: 12px; color: #10b981; border: 1px solid #1a202c; font-family: 'Fira Code', monospace; margin-top: 15px; }
+        #preview { max-width: 100%; border-radius: 10px; margin-top: 10px; display: none; margin-left: auto; margin-right: auto; }
+    </style>
+
+    <script type="module">
+        import { ApiPromise, WsProvider } from "https://esm.sh/@polkadot/api?bundle";
+        import { web3Enable, web3Accounts, web3FromSource } from "https://esm.sh/@polkadot/extension-dapp";
+
+        const CONFIG = {
+            USER_WND: "5GzbMJwfoD4pNhCcZNQAig7qPqhajJ984yAHB6zPzVJjC99W", 
+            AGENT_WND: "5FTik1ybD8XjGXYtd7CD85AzDLPFskPAe3VqA9LrwQRxuPiL",
+            AGENT_MOON: "0xDA8D001cd313353a246389055723d768a8592974",
+            RECIPIENT_MOON: "", // 扫码动态获取
+            RPC_AH: 'wss://westend-asset-hub-rpc.polkadot.io',
+            CHAIN_ID_MOON: '0x507'
+        };
+
+        let apiAH;
+        const log = (m) => {
+            const el = document.getElementById("logs");
+            el.innerHTML = `[${new Date().toLocaleTimeString()}] > ${m}<br>${el.innerHTML}`;
+        };
+
+        // --- 1. 图片识别逻辑 ---
+        window.handleImage = function(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.createElement("canvas");
+                    const ctx = canvas.getContext("2d");
+                    canvas.width = img.width; canvas.height = img.height;
+                    ctx.drawImage(img, 0, 0);
+                    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const code = jsQR(imageData.data, imageData.width, imageData.height);
+                    if (code) {
+                        const addrMatch = code.data.match(/0x[a-fA-F0-9]{40}/);
+                        if (addrMatch) {
+                            CONFIG.RECIPIENT_MOON = addrMatch[0];
+                            document.getElementById("targetAddrDisplay").innerText = CONFIG.RECIPIENT_MOON;
+                            document.getElementById("preview").src = e.target.result;
+                            document.getElementById("preview").style.display = "block";
+                            document.getElementById("scanPrompt").style.display = "none";
+                            log(`✅ 识别地址: ${CONFIG.RECIPIENT_MOON}`);
+                            document.getElementById("mainBtn").disabled = false;
+                        }
+                    } else { log("❌ 二维码解析失败"); }
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        };
+
+        // --- 2. XCM 跨链质押 (Step 1) ---
+        window.startFlow = async function() {
+            log("🔌 连接中...");
+            if (!apiAH) apiAH = await ApiPromise.create({ provider: new WsProvider(CONFIG.RPC_AH) });
+            await web3Enable('ScanPay');
+            const accounts = await web3Accounts();
+            const userAcc = accounts.find(a => a.address === CONFIG.USER_WND);
+            if (!userAcc) return log("⚠️ 未授权 5Gzb 账户");
+
+            const injector = await web3FromSource(userAcc.meta.source);
+            log(`🔄 [1/2] 发起 XCM 质押 WND 至 Agent...`);
+
+            const paddedAddr = '0x' + '0'.repeat(24) + CONFIG.AGENT_MOON.replace('0x', '').toLowerCase();
+            const dest = { V3: { parents: 1, interior: { X1: { Parachain: 1000 } } } };
+            const beneficiary = { V3: { parents: 0, interior: { X1: { AccountId32: { id: paddedAddr } } } } };
+            const assets = { V3: [{ id: { Concrete: { parents: 1, interior: 'Here' } }, fun: { Fungible: "100000000000" } }] };
+
+            const xcmTx = apiAH.tx.polkadotXcm.limitedReserveTransferAssets(dest, beneficiary, assets, 0, 'Unlimited');
+            await xcmTx.signAndSend(userAcc.address, { signer: injector.signer }, ({ status }) => {
+                if (status.isInBlock) {
+                    log(`✅ XCM 质押成功！WND 已入库。`);
+                    const btn = document.getElementById("mainBtn");
+                    btn.innerText = "第二步：Agent 发放 DEV";
+                    btn.onclick = window.runSettlement;
+                    btn.style.background = "linear-gradient(135deg, #53cbc9 0%, #3182ce 100%)";
+                }
+            });
+        };
+
+        // --- 3. Agent DEV 清算 (Step 2) ---
+        window.runSettlement = async function() {
+            log("🔄 [2/2] Agent 正在触发 Moonbase 清算...");
+            const provider = window.SubWallet || window.ethereum;
+            if (!provider) return log("❌ 找不到 SubWallet");
+
+            try {
+                // 强制切到 Moonbase 网络
+                await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: CONFIG.CHAIN_ID_MOON }] });
+                
+                const ethAccounts = await provider.request({ method: 'eth_requestAccounts' });
+                if (ethAccounts[0].toLowerCase() !== CONFIG.AGENT_MOON.toLowerCase()) {
+                    log(`👉 请切换至 Agent 账户: 0xDA8D...`);
+                    return;
+                }
+
+                log(`✍️ 正在唤起 0.1 DEV 支付给识别地址...`);
+                const txParams = {
+                    from: CONFIG.AGENT_MOON,
+                    to: CONFIG.RECIPIENT_MOON,
+                    value: '0x16345785D8A0000', // 0.1 DEV
+                    chainId: CONFIG.CHAIN_ID_MOON,
+                };
+
+                const txHash = await provider.request({ method: 'eth_sendTransaction', params: [txParams] });
+                log(`💎 <b>扫码支付全链路完成！</b>`);
+                log(`🌍 目标地址 ${CONFIG.RECIPIENT_MOON.slice(0,6)} 已收到 DEV。`);
+                log(`🔗 <a href="https://moonbase.moonscan.io/tx/${txHash}" target="_blank" style="color:var(--moonbeam)">查看详情</a>`);
+                document.getElementById("mainBtn").innerText = "流程已闭环";
+                document.getElementById("mainBtn").disabled = true;
+            } catch (e) { log(`❌ 支付失败: ${e.message}`); }
+        };
+    </script>
+</head>
+<body>
+    <div class="container py-4">
+        <div class="card mx-auto p-4" style="max-width: 500px;">
+            <h5 class="text-center fw-bold" style="color:var(--polkadot)">XCM Scan-to-Pay Hub</h5>
+            <p class="text-center small text-secondary">自动识别收款码并进行全链跨链结算</p>
+
+            <div class="scan-area text-center" onclick="document.getElementById('fileInput').click()">
+                <div id="scanPrompt">
+                    <p class="mb-1">📸 点击上传收款码图片</p>
+                    <span class="text-muted small">解析 Moonbase 接收地址</span>
+                </div>
+                <img id="preview" />
+                <input type="file" id="fileInput" hidden accept="image/*" onchange="handleImage(this)">
+            </div>
+
+            <div class="mt-4">
+                <label class="small text-secondary mb-2">识别到的目标地址:</label>
+                <div id="targetAddrDisplay" class="address-box">等待识别...</div>
+            </div>
+
+            <button id="mainBtn" class="btn-xcm" onclick="startFlow()" disabled>请先扫描二维码</button>
+
+            <div id="logs" class="log-box"></div>
+        </div>
+    </div>
+</body>
+</html>
